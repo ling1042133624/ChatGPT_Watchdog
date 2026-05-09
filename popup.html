@@ -1,0 +1,201 @@
+<!doctype html>
+<!--
+  ChatGPT Finish Notifier - popup UI
+
+  这个页面是扩展图标点击后的设置与诊断面板。
+  它不直接判断 ChatGPT 是否完成，而是通过 popup.js 与 content.js/background.js 通信。
+  用户可以在这里开启通知、提示音、页面横幅，也可以检测当前或所有 ChatGPT 标签页状态。
+-->
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>ChatGPT Finish Notifier</title>
+  <style>
+    :root { color-scheme: light dark; }
+    body {
+      min-width: 360px;
+      margin: 0;
+      padding: 14px;
+      font: 14px/1.45 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+    h1 { font-size: 16px; margin: 0 0 10px; }
+    .row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 9px 0;
+      border-top: 1px solid color-mix(in srgb, CanvasText 14%, transparent);
+    }
+    .row:first-of-type { border-top: 0; }
+    .label { font-weight: 600; }
+    .hint {
+      color: color-mix(in srgb, CanvasText 64%, transparent);
+      font-size: 12px;
+      margin-top: 2px;
+    }
+    input[type="number"] { width: 86px; padding: 4px 6px; }
+    button {
+      width: 100%;
+      margin-top: 10px;
+      padding: 8px 10px;
+      border-radius: 8px;
+      border: 1px solid color-mix(in srgb, CanvasText 22%, transparent);
+      background: Canvas;
+      color: CanvasText;
+      cursor: pointer;
+      font-weight: 600;
+    }
+    button:hover { background: color-mix(in srgb, CanvasText 7%, Canvas); }
+    #status {
+      white-space: pre-wrap;
+      min-height: 18px;
+      margin-top: 10px;
+      font-size: 12px;
+      color: color-mix(in srgb, CanvasText 72%, transparent);
+    }
+  </style>
+</head>
+<body>
+  <h1>ChatGPT 完成提醒</h1>
+
+  <div class="row">
+    <div>
+      <div class="label">启用插件</div>
+      <div class="hint">检测 ChatGPT 回复完成</div>
+    </div>
+    <input id="enabled" type="checkbox" />
+  </div>
+
+  <div class="row">
+    <div>
+      <div class="label">Windows 通知</div>
+      <div class="hint">通过 Chrome 通知显示</div>
+    </div>
+    <input id="desktopNotification" type="checkbox" />
+  </div>
+
+  <div class="row">
+    <div>
+      <div class="label">提示音</div>
+      <div class="hint">在 ChatGPT 页面内播放</div>
+    </div>
+    <input id="sound" type="checkbox" />
+  </div>
+
+  <div class="row">
+    <div>
+      <div class="label">标签页闪烁</div>
+      <div class="hint">页面标题临时显示“完成”</div>
+    </div>
+    <input id="tabFlash" type="checkbox" />
+  </div>
+
+  <div class="row">
+    <div>
+      <div class="label">被动输出流检测</div>
+      <div class="hint">抓不到发送按钮时，仍通过 AI 文本变化触发</div>
+    </div>
+    <input id="passiveDetection" type="checkbox" />
+  </div>
+
+  <div class="row">
+    <div>
+      <div class="label">需要完成证据</div>
+      <div class="hint">建议开启：需出现回复操作栏/重新生成等完成信号</div>
+    </div>
+    <input id="requireFinishEvidence" type="checkbox" />
+  </div>
+
+  <div class="row">
+    <div>
+      <div class="label">每条用户消息只提醒一次</div>
+      <div class="hint">防止长任务中被多次弹窗打扰</div>
+    </div>
+    <input id="oncePerUserMessage" type="checkbox" />
+  </div>
+
+  <div class="row">
+    <div>
+      <div class="label">页面内常驻横幅</div>
+      <div class="hint">完成后在 ChatGPT 标签页显示，需手动关闭</div>
+    </div>
+    <input id="pageBanner" type="checkbox" />
+  </div>
+
+  <div class="row">
+    <div>
+      <div class="label">返回标签页时补提示音</div>
+      <div class="hint">后台标签页完成后，切回来再播放一次</div>
+    </div>
+    <input id="soundOnReturn" type="checkbox" />
+  </div>
+
+  <div class="row">
+    <div>
+      <div class="label">系统通知常驻</div>
+      <div class="hint">请求 Edge/Windows 不自动收起；最终仍受系统策略影响</div>
+    </div>
+    <input id="stickyNotification" type="checkbox" />
+  </div>
+
+  <div class="row">
+    <div>
+      <div class="label">静默判定</div>
+      <div class="hint">输出停止变化多少毫秒后提醒</div>
+    </div>
+    <input id="quietMs" type="number" min="800" max="12000" step="100" />
+  </div>
+
+  <div class="row">
+    <div>
+      <div class="label">运行态清除等待</div>
+      <div class="hint">运行/思考信号消失后再等待多久</div>
+    </div>
+    <input id="activeClearGraceMs" type="number" min="1000" max="20000" step="500" />
+  </div>
+
+  <div class="row">
+    <div>
+      <div class="label">无完成证据等待</div>
+      <div class="hint">关闭“需要完成证据”时才使用</div>
+    </div>
+    <input id="noEvidenceGraceMs" type="number" min="5000" max="180000" step="1000" />
+  </div>
+
+  <div class="row">
+    <div>
+      <div class="label">强制完成上限</div>
+      <div class="hint">兼容旧设置；建议保持 0，不强制</div>
+    </div>
+    <input id="forceNotifyAfterMs" type="number" min="0" max="30000" step="500" />
+  </div>
+
+  <div class="row">
+    <div>
+      <div class="label">可见页补通知等待</div>
+      <div class="hint">切回已完成标签页后，缺少完成按钮证据时等待多久</div>
+    </div>
+    <input id="visibleFallbackStableMs" type="number" min="3000" max="60000" step="500" />
+  </div>
+
+  <div class="row">
+    <div>
+      <div class="label">后台页补通知等待</div>
+      <div class="hint">0 表示后台不靠静默强判完成，避免长链路误报</div>
+    </div>
+    <input id="backgroundFallbackStableMs" type="number" min="0" max="300000" step="5000" />
+  </div>
+
+  <button id="test">测试 Windows 通知</button>
+  <button id="testSound">测试提示音</button>
+  <button id="testPageSound">测试页面内提示音</button>
+  <button id="diagnose">检测当前 ChatGPT 页面</button>
+  <button id="diagnoseAll">检测所有 ChatGPT 标签页</button>
+  <button id="forceNotify">用当前 AI 文本强制通知</button>
+  <div id="status"></div>
+
+  <script src="popup.js"></script>
+</body>
+</html>
